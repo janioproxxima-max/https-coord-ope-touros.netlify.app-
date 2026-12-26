@@ -1,8 +1,28 @@
 // Endereço do Aniel + verificação de login, compartilhados por TODOS os scripts.
-// Se o endereço do Aniel mudar de novo, troque só aqui (uma linha).
-// Também dá pra sobrescrever sem editar arquivo: variável de ambiente ANIEL_URL.
+// O Aniel já alternou mais de uma vez entre estes dois endereços (o que sai do
+// ar responde 404), então o robô testa um por um e usa o que estiver no ar.
+// Se surgir um endereço novo, é só acrescentar na lista.
+// Também dá pra fixar um sem editar arquivo: variável de ambiente ANIEL_URL.
 
-const ANIEL_URL = process.env.ANIEL_URL || 'https://proxxima.sinapseinformatica.com.br/Proxxima/Web/Aniel.Connect/#!';
+const ANIEL_URLS = process.env.ANIEL_URL ? [process.env.ANIEL_URL] : [
+  'https://proxxima.sinapseinformatica.com.br/Web/Aniel.Connect/#!',
+  'https://proxxima.sinapseinformatica.com.br/Proxxima/Web/Aniel.Connect/#!',
+];
+
+// Abre o primeiro endereço do Aniel que responder sem erro (404, 500, fora do ar).
+async function abrirAniel(page) {
+  const falhas = [];
+  for (const url of ANIEL_URLS) {
+    try {
+      const resp = await page.goto(url, { waitUntil: 'domcontentloaded' });
+      if (!resp || resp.ok()) return url;
+      falhas.push(`${url} -> HTTP ${resp.status()}`);
+    } catch (e) {
+      falhas.push(`${url} -> ${e.message.split('\n')[0]}`);
+    }
+  }
+  throw new Error(`Nenhum endereço do Aniel respondeu: ${falhas.join(' | ')}. O endereço pode ter mudado de novo (ver ANIEL_URLS em aniel-common.js).`);
+}
 
 const MENU_SELECTOR = 'a.nav-link:has-text("Gestão de Técnicos")';
 
@@ -54,4 +74,4 @@ async function esperarMenuOuLogin(page, { timeoutMs = 60000, dump } = {}) {
   );
 }
 
-module.exports = { ANIEL_URL, MENU_SELECTOR, esperarMenuOuLogin };
+module.exports = { ANIEL_URLS, abrirAniel, MENU_SELECTOR, esperarMenuOuLogin };

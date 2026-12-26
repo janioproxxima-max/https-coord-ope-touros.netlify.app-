@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const AdmZip = require('adm-zip');
 const XLSX = require('xlsx');
-const { ANIEL_URL, MENU_SELECTOR, esperarMenuOuLogin } = require('./aniel-common');
+const { abrirAniel, MENU_SELECTOR, esperarMenuOuLogin } = require('./aniel-common');
 
 // .trim(): tira espaço/quebra de linha que às vezes vem junto quando se cola o valor no Secret
 const ANIEL_USER = (process.env.ANIEL_USER || '').trim();
@@ -117,7 +117,7 @@ async function abrirNavegadorEPainel() {
     const page = await context.newPage();
     page.setDefaultTimeout(90000);
 
-    await page.goto(ANIEL_URL, { waitUntil: 'domcontentloaded' });
+    await abrirAniel(page);
     try {
       await esperarMenuOuLogin(page, { timeoutMs: 45000, dump: (n) => dumpDebug(page, n) });
     } catch (e) {
