@@ -174,6 +174,10 @@ function horasAbertura(r){
 function dentroDoPrazo(r){
   const limite = HORAS_SLA_POR_TIPO[(r.tipo||'').toUpperCase()];
   if (limite == null) return null;
+  if (OPS.ehReparoD1(r.tipo)){ // reparo: D+1
+    const base = r.protocolo ? String(r.protocolo).split('/')[0].trim() : null;
+    return OPS.reparoFechadoNoPrazo((base && alCriacaoOriginalMap[base]) || r.data_criacao, OPS.fechamentoSla(r));
+  }
   const h = horasAbertura(r);
   return isFinite(h) ? h <= limite : null;
 }

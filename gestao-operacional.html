@@ -1606,7 +1606,7 @@ function renderCardsSLA(data){
     // só mostra quando já está abaixo da meta - se já bate, não tem "faltam" nenhum
     const faltam = (pct != null && pct < cfg.meta) ? atendimentosParaMeta(dentroGrupo, arr.length, cfg.meta) : null;
     return `<div class="sla-card ${cor}" data-grupo="${chave}" style="cursor:pointer" title="Clique pra ver o analítico">
-      <div class="sla-label">${cfg.label} (${horas}h)</div>
+      <div class="sla-label">${cfg.label} (${chave === 'reparo' ? 'D+1' : horas + 'h'})</div>
       <div class="sla-value">${pct == null ? '—' : fmtPct(pct)}</div>
       <div class="sla-meta">Meta: ${cfg.meta}% · ${fmtNum(arr.length)} encerrados</div>
       ${faltam != null ? `<div class="sla-meta" style="color:var(--crit)">⚠️ Faltam ${fmtNum(faltam)} produtivo(s) dentro do prazo pra bater a meta</div>` : ''}
@@ -1662,6 +1662,7 @@ function dentroDoPrazo(r){
   const t = (r.tipo || '').toUpperCase();
   const limite = t in HORAS_SLA_POR_TIPO ? HORAS_SLA_POR_TIPO[t] : null;
   if (limite == null) return null;
+  if (OPS.ehReparoD1(t)) return OPS.reparoFechadoNoPrazo(aberturaSla(r), OPS.fechamentoSla(r)); // reparo: D+1
   const horas = horasAbertura(r);
   if (!isFinite(horas)) return null;
   return horas <= limite;
@@ -3257,7 +3258,7 @@ function chavesAjustadas(cfg, chaves, qtdEquipes){
   return [
     { label: 'Chave 1 · Projeção Ativação', banda: c1, valor: valorChaveAjustado(c1, qtdEquipes) },
     { label: 'Chave 2 · Ativação 72h', banda: c2, valor: valorChaveAjustado(c2, qtdEquipes) },
-    { label: 'Chave 3 · Reparo 24h', banda: c3, valor: valorChaveAjustado(c3, qtdEquipes) },
+    { label: 'Chave 3 · Reparo D+1', banda: c3, valor: valorChaveAjustado(c3, qtdEquipes) },
   ];
 }
 function somaTotalPremiacao(cfg, chaves, valorRecolhimento, qtdEquipes){
@@ -3327,7 +3328,7 @@ function desenharPremiacao(){
     <div class="sla-grid">
       ${cardChavePremiacao('Chave 1 · Projeção Ativação', chaves.projecao.pct, PREMIACAO_LIDERANCA.projecao, 'projecao')}
       ${cardChavePremiacao('Chave 2 · Ativação 72h', chaves.ativacao72.pct, PREMIACAO_LIDERANCA.ativacao72, 'ativacao72')}
-      ${cardChavePremiacao('Chave 3 · Reparo 24h', chaves.reparo24.pct, PREMIACAO_LIDERANCA.reparo24, 'reparo24')}
+      ${cardChavePremiacao('Chave 3 · Reparo D+1', chaves.reparo24.pct, PREMIACAO_LIDERANCA.reparo24, 'reparo24')}
     </div>
     <p class="page-sub" style="margin:10px 2px">Chaves 1-3 usam o % da unidade inteira, mas o valor da faixa é uma referência pra um time de ${EQUIPES_REFERENCIA} equipes — quem tem mais ou menos equipes ativas (técnico com pelo menos 1 serviço produtivo na semana) que essa referência tem o valor ajustado (valor da faixa × equipes ÷ ${EQUIPES_REFERENCIA}). Unidade tem ${fmtNum(equipesUnidade)} equipe(s) ativa(s) essa semana. Projeção: ${fmtNum(chaves.projecao.qtd)} ativações produtivas ÷ meta de ${PREMIACAO_META_SEMANAL_ATIVACAO} (13/dia seg-sex + 7 no sábado; domingo soma no total mas não tem meta própria).</p>
   `;
@@ -3379,7 +3380,7 @@ function desenharPremiacao(){
         <div class="sla-grid">
           ${cardChavePremiacao('Chave 1 · Projeção Ativação', chaves.projecao.pct, PREMIACAO_COORDENACAO.projecao, null)}
           ${cardChavePremiacao('Chave 2 · Ativação 72h', chaves.ativacao72.pct, PREMIACAO_COORDENACAO.ativacao72, null)}
-          ${cardChavePremiacao('Chave 3 · Reparo 24h', chaves.reparo24.pct, PREMIACAO_COORDENACAO.reparo24, null)}
+          ${cardChavePremiacao('Chave 3 · Reparo D+1', chaves.reparo24.pct, PREMIACAO_COORDENACAO.reparo24, null)}
           ${cardRecolhimento(PREMIACAO_COORDENACAO, chaves.recolhimento, valorRecCoord, 'Total (não dividido)')}
         </div>
         ${resumoChavesHtml(itensCoord, valorRecCoord, chaves.recolhimento.banda)}
@@ -3396,7 +3397,7 @@ function desenharPremiacao(){
       let filtro, label;
       if (chave === 'projecao'){ filtro = r => r.tipo === 'ATIVAÇÃO' && isProdutivo(r); label = 'Projeção Ativação (semana)'; }
       else if (chave === 'ativacao72'){ filtro = r => isProdutivo(r) && grupoSlaDoTipo(r.tipo) === 'ativacao' && r.data_criacao && r.data_encerramento; label = 'Ativação 72h (semana)'; }
-      else if (chave === 'reparo24'){ filtro = r => isProdutivo(r) && grupoSlaDoTipo(r.tipo) === 'reparo' && r.data_criacao && r.data_encerramento; label = 'Reparo 24h (semana)'; }
+      else if (chave === 'reparo24'){ filtro = r => isProdutivo(r) && grupoSlaDoTipo(r.tipo) === 'reparo' && r.data_criacao && r.data_encerramento; label = 'Reparo D+1 (semana)'; }
       abrirAnalitico('premiacao', filtro, label);
     });
   });
@@ -3948,7 +3949,7 @@ const GOSLA_SIGLA_BY_TIPO = {
 };
 const GOSLA_TABS = [
   { key: 'TODOS', label: 'Todos os tipos', horas: null, meta: null },
-  { key: 'VT',  label: 'SLA 24HS (Reparo)',           horas: 24, meta: 90 },
+  { key: 'VT',  label: 'SLA D+1 (Reparo)',           horas: 24, prazo: 'D+1', meta: 90 },
   { key: 'SA',  label: 'SLA 48HS (Serviços Adicional)', horas: 48, meta: 95 },
   { key: 'AT',  label: 'SLA 72HS (Ativação)',          horas: 72, meta: 95 },
   { key: 'MDE', label: 'SLA 72HS (Mudança de Endereço)', horas: 72, meta: 90 },
@@ -3970,7 +3971,7 @@ function goSlaClassifyStatusAtendimento(raw){
 function goSlaVenceAteAmanha9h(r){
   const elapsed = OPS.elapsedHoursSince(r.criadoEm);
   if (elapsed == null || !r.slaHoras) return false;
-  const restante = r.slaHoras - elapsed;
+  const restante = OPS.horasPrazoSla(r) - elapsed;
   const hoje = new Date();
   const amanha9h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1, 9, 0, 0);
   const horasAteAmanha9h = (amanha9h.getTime() - hoje.getTime()) / 3600000;
@@ -3979,7 +3980,7 @@ function goSlaVenceAteAmanha9h(r){
 function goSlaGetStatusPrazo(r){
   const elapsed = OPS.elapsedHoursSince(r.criadoEm);
   if (elapsed == null || !r.slaHoras) return 'sem_sla';
-  return elapsed > r.slaHoras ? 'fora' : 'dentro';
+  return elapsed > OPS.horasPrazoSla(r) ? 'fora' : 'dentro';
 }
 function goSlaGetStatusSLA(r){
   if (goSlaGetStatusPrazo(r) === 'fora') return 'vencido';
@@ -4099,7 +4100,7 @@ function goSlaRenderStats(){
   const dentro = list.filter(r => goSlaGetStatusPrazo(r) === 'dentro').length;
   const fora = list.length - dentro;
   const pct = list.length ? (dentro / list.length * 100) : 0;
-  const metaLabel = tab.meta != null ? `meta ${tab.meta}% em ${tab.horas}h` : 'meta varia por tipo de serviço';
+  const metaLabel = tab.meta != null ? `meta ${tab.meta}% em ${tab.prazo || tab.horas + 'h'}` : 'meta varia por tipo de serviço';
   const cor = tab.meta != null ? (pct >= tab.meta ? 'ok' : 'crit') : (pct >= 90 ? 'ok' : 'crit');
   goSlaEls.statRow().innerHTML = `
     <div class="stat-card brand"><div class="label">Protocolos</div><div class="value">${list.length}</div></div>

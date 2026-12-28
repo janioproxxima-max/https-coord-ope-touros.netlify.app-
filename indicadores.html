@@ -148,7 +148,7 @@ const SIGLA_BY_TIPO = {
   'SERVIÇOS ADICIONAIS': 'SA', 'ATIVAÇÃO': 'AT', 'TROCA DE ENDEREÇO': 'MDE',
 };
 const SLA_GROUPS = {
-  VT: { label: 'Reparo (24h)', metaPct: 90, horas: 24 },
+  VT: { label: 'Reparo (D+1)', metaPct: 90, horas: 24 },
   SA: { label: 'Serviços Adicional (48h)', metaPct: 95, horas: 48 },
   AT: { label: 'Ativação (72h)', metaPct: 95, horas: 72 },
   MDE: { label: 'Mudança de Endereço (72h)', metaPct: 90, horas: 72 },
@@ -472,7 +472,7 @@ function renderSlaCards(){
   document.getElementById('sla-cards').innerHTML = Object.entries(SLA_GROUPS).map(([key, cfg]) => {
     const grupoList = list.filter(r => SIGLA_BY_TIPO[r.tipoCurto] === key);
     const total = grupoList.length;
-    const dentro = grupoList.filter(r => (new Date(r.dataFimAtendimento) - new Date(r.criadoEm)) / 3600000 <= cfg.horas).length;
+    const dentro = grupoList.filter(r => (new Date(r.dataFimAtendimento) - new Date(r.criadoEm)) / 3600000 <= (key === 'VT' && new Date(r.dataFimAtendimento) >= new Date(OPS.SLA_REPARO_D1_DESDE + 'T00:00:00') ? OPS.horasPrazoSla({ ...r, slaHoras: 24 }) : cfg.horas)).length;
     const pct = total ? (dentro / total * 100) : null;
     const cor = pct == null ? 'neutral' : (pct >= cfg.metaPct ? 'ok' : (pct >= cfg.metaPct - 10 ? 'warn' : 'crit'));
     const barPct = pct == null ? 0 : Math.min(pct, 100);

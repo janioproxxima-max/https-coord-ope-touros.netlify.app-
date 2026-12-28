@@ -633,6 +633,42 @@ const OPS = (() => {
     return (base && SLA_FECHAMENTO_AJUSTADO[base]) || (r && r.data_encerramento);
   }
 
+  // -------- SLA de REPARO em D+1 (modelo novo da companhia, dez/2026) --------
+  // O reparo deixou de contar 24h corridas: está no prazo se fechar até o
+  // FIM DO DIA SEGUINTE ao da abertura (23:59 de D+1), seja qual for a hora
+  // em que abriu. Conferido com o analítico oficial de dez/2026
+  // (no_prazo_D+1): 1.006 de 1.006 protocolos.
+  // Fechamentos anteriores a SLA_REPARO_D1_DESDE seguem nas 24h corridas,
+  // pra não mudar o resultado dos meses que já passaram.
+  const SLA_REPARO_D1_DESDE = '2026-12-01';
+  const TIPOS_REPARO_D1 = ['SEM ACESSO','CABO BAIXO','DIFICULDADE DE ACESSO','PROBLEMA RECORRENTE','RETENÇÃO CLIENTE CRITICO','AÇÕES PREVENTIVAS'];
+  function ehReparoD1(tipo){ return TIPOS_REPARO_D1.includes(String(tipo || '').toUpperCase()); }
+  // Reparo FECHADO no prazo? Datas em produtividade_registros são a hora
+  // local gravada como UTC, por isso o dia é lido em UTC. Devolve null se
+  // faltar data.
+  function reparoFechadoNoPrazo(abertura, fechamento){
+    const a = new Date(abertura), f = new Date(fechamento);
+    if (!abertura || !fechamento || isNaN(a.getTime()) || isNaN(f.getTime())) return null;
+    if (f.toISOString().slice(0, 10) < SLA_REPARO_D1_DESDE) return (f - a) / 3600000 <= 24;
+    const dia = d => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    return (dia(f) - dia(a)) / 86400000 <= 1;
+  }
+  // Chamado ABERTO (Mapa / fila de SLA): prazo em D+1?
+  function usaPrazoD1(r){ return !!r && Number(r.slaHoras) === 24 && ehReparoD1(r.tipoCurto) && !!r.criadoEm && !isNaN(new Date(r.criadoEm).getTime()); }
+  // Horas entre a abertura e o vencimento (reparo: até a meia-noite que
+  // encerra o dia seguinte; demais tipos: as horas corridas do catálogo).
+  function horasPrazoSla(r){
+    if (!usaPrazoD1(r)) return r ? r.slaHoras : null;
+    const a = new Date(r.criadoEm);
+    return (new Date(a.getFullYear(), a.getMonth(), a.getDate() + 2) - a) / 3600000;
+  }
+  function rotuloPrazoSla(r){
+    if (!usaPrazoD1(r)) return r && r.slaHoras ? r.slaHoras + 'h' : '';
+    const a = new Date(r.criadoEm);
+    const v = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 1);
+    return `D+1 (até ${String(v.getDate()).padStart(2, '0')}/${String(v.getMonth() + 1).padStart(2, '0')})`;
+  }
+
   const SERVICE_CATALOG = [
     { full: 'OPERAÇÕES - CABO BAIXO', norm: 'operacoes - cabo baixo', tipo: 'CABO BAIXO', tempo: 24.0, pontos: 1.33 },
     { full: 'OPERAÇÕES - SEM ACESSO', norm: 'operacoes - sem acesso', tipo: 'SEM ACESSO', tempo: 24.0, pontos: 1.33 },
@@ -1677,6 +1713,7 @@ const OPS = (() => {
     loadData, saveData, loadDataFallbackFromIdb, parseCSV, downloadCSV, downloadXLSX, readSpreadsheetFile,
     SERVICE_CATALOG, lookupService, isForaDaArea, parseBRDateTime, elapsedHoursSince,
     SLA_FECHAMENTO_AJUSTADO, fechamentoSla,
+    SLA_REPARO_D1_DESDE, ehReparoD1, reparoFechadoNoPrazo, usaPrazoD1, horasPrazoSla, rotuloPrazoSla,
     PRODUTIVIDADE_CATALOG, lookupProdutividade,
     TOUROS_UNIT_CITIES, NATAL_UNIT_CITIES, CAICO_UNIT_CITIES, PARELHAS_UNIT_CITIES, UNIT_CITIES, TOUROS_PROJECT_CODE, NATAL_PROJECT_CODE, UNIT_PROJECT_CODE,
     isTourosUnitCity, unitForCity, isUnitCity, projectUnit, checkProjectError,

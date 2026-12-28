@@ -355,7 +355,7 @@ function getStatus(r){
     return r.prazoManual || 'sem_sla';
   }
   if (elapsed == null) return r.prazoManual || 'dentro';
-  return elapsed > r.slaHoras ? 'fora' : 'dentro';
+  return elapsed > OPS.horasPrazoSla(r) ? 'fora' : 'dentro'; // reparo: D+1
 }
 function getIcon(r){
   return OPS.lookupService(r.tituloCompleto || r.tipoCurto || '').icon || '⚙️';
@@ -404,13 +404,13 @@ const STATUS_CHAMADO_DEFS = [
 ];
 const STATUS_CHAMADO_LABEL = Object.fromEntries(STATUS_CHAMADO_DEFS.map(d => [d.key, d.label]));
 
-// Vence até amanhã às 9h? (ex: SLA 24h aberto hoje 8h vence amanhã 8h — antes
-// das 9h de amanhã, então precisa ser atendido hoje)
+// Vence até amanhã às 9h? (ex: reparo aberto ontem vence hoje às
+// 23:59 pelo D+1, então precisa ser atendido hoje)
 function venceAteAmanha9h(r){
   if (!r.slaHoras) return false;
   const elapsed = getElapsedHours(r);
   if (elapsed == null) return false;
-  const restante = r.slaHoras - elapsed; // horas até vencer
+  const restante = OPS.horasPrazoSla(r) - elapsed; // horas até vencer
   const hoje = new Date();
   const amanha9h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1, 9, 0, 0);
   const horasAteAmanha9h = (amanha9h.getTime() - hoje.getTime()) / 3600000;
@@ -738,7 +738,7 @@ function runwayColor(r){
   if (status === 'fora') return 'crit';
   if (status === 'sem_sla') return 'neutral';
   const elapsed = getElapsedHours(r);
-  if (elapsed != null && r.slaHoras && elapsed > r.slaHoras * 0.75) return 'warn';
+  if (elapsed != null && r.slaHoras && elapsed > OPS.horasPrazoSla(r) * 0.75) return 'warn';
   return 'ok';
 }
 
@@ -775,7 +775,7 @@ function renderTable(){
   els.tbody.innerHTML = list.map(r => {
     const icon = getIcon(r);
     const elapsed = getElapsedHours(r);
-    const maxH = (r.slaHoras && r.slaHoras > 0) ? r.slaHoras : 96;
+    const maxH = (r.slaHoras && r.slaHoras > 0) ? OPS.horasPrazoSla(r) : 96;
     const pct = elapsed != null ? Math.min(elapsed/maxH*100, 100) : 0;
     const color = runwayColor(r);
     return `
@@ -808,7 +808,7 @@ function renderTable(){
         <td>
           <div class="runway">
             <div class="track"><div class="fill ${color}" style="width:${pct}%"></div></div>
-            <div class="meta">${fmtElapsed(r)}${r.slaHoras ? ' / ' + r.slaHoras + 'h' : ''}</div>
+            <div class="meta">${fmtElapsed(r)}${r.slaHoras ? ' / ' + OPS.rotuloPrazoSla(r) : ''}</div>
           </div>
         </td>
         <td>${statusBadge(r)}</td>
@@ -935,7 +935,7 @@ function renderMap(fitView = true){
         ${r.nomeCliente ? `<div class="meta">🧑 ${r.nomeCliente}</div>` : ''}
         ${r.responsavel ? `<div class="meta">👤 ${r.responsavel}</div>` : ''}
         ${r.statusAtendimento ? `<div class="meta">📶 ${r.statusAtendimento}</div>` : ''}
-        <div class="meta">${fmtElapsed(r)}${r.slaHoras ? ' / ' + r.slaHoras + 'h' : ''} · ${status === 'dentro' ? 'Dentro do prazo' : status === 'fora' ? 'Fora do prazo' : 'Sem SLA'}</div>
+        <div class="meta">${fmtElapsed(r)}${r.slaHoras ? ' / ' + OPS.rotuloPrazoSla(r) : ''} · ${status === 'dentro' ? 'Dentro do prazo' : status === 'fora' ? 'Fora do prazo' : 'Sem SLA'}</div>
         ${problemas.length ? `<div class="popup-problemas">
           <div class="popup-problemas-title">⚠️ Problema do serviço</div>
           ${problemas.map(p => `<div class="approx">${p.icon} ${p.title}</div>`).join('')}
@@ -1127,7 +1127,7 @@ function openDetail(rec){
     <div class="status-row"><span class="status-name">Aberto em</span><span class="status-val" style="font-size:12.5px">${abertura}</span></div>${(rec.aberturaEtapa && rec.criadoEm && Math.abs(new Date(rec.aberturaEtapa) - new Date(rec.criadoEm)) > 60000) ? `
     <div class="status-row"><span class="status-name">Abertura desta etapa</span><span class="status-val" style="font-size:12.5px">${new Date(rec.aberturaEtapa).toLocaleString('pt-BR')} <span style="opacity:.7">(o tempo conta da /1)</span></span></div>` : ''}
     <div class="status-row"><span class="status-name">Status do atendimento</span><span class="status-val">${rec.statusAtendimento || '—'}</span></div>
-    <div class="status-row"><span class="status-name">SLA</span><span class="status-val">${rec.slaHoras ? rec.slaHoras + 'h' : 'não definido'}</span></div>
+    <div class="status-row"><span class="status-name">SLA</span><span class="status-val">${OPS.rotuloPrazoSla(rec) || 'não definido'}</span></div>
     <div class="status-row" style="display:block">
       <span class="status-name" style="margin-bottom:6px">Observação</span>
       <div style="color:var(--ink-dim);font-size:13px;margin-top:6px">${rec.observacao || '—'}</div>
@@ -1214,7 +1214,7 @@ function updateTituloInfo(){
   if (!val){ tituloInfo.textContent = ''; return; }
   const svc = OPS.lookupService(val);
   if (svc.catalogado){
-    tituloInfo.innerHTML = `${svc.icon} Detectado: <strong>${svc.tipoCurto}</strong> · SLA ${svc.slaHoras}h`;
+    tituloInfo.innerHTML = `${svc.icon} Detectado: <strong>${svc.tipoCurto}</strong> · SLA ${svc.slaHoras === 24 && OPS.ehReparoD1(svc.tipoCurto) ? 'D+1' : svc.slaHoras + 'h'}`;
     tituloInfo.style.color = 'var(--ok)';
     if (!slaManualInput.value) slaManualInput.placeholder = svc.slaHoras;
   } else {
