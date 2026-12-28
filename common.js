@@ -633,14 +633,14 @@ const OPS = (() => {
     return (base && SLA_FECHAMENTO_AJUSTADO[base]) || (r && r.data_encerramento);
   }
 
-  // -------- SLA de REPARO em D+1 (modelo novo da companhia, dez/2026) --------
+  // -------- SLA de REPARO em D+1 (modelo novo da companhia) --------
   // O reparo deixou de contar 24h corridas: está no prazo se fechar até o
   // FIM DO DIA SEGUINTE ao da abertura (23:59 de D+1), seja qual for a hora
   // em que abriu. Conferido com o analítico oficial de dez/2026
   // (no_prazo_D+1): 1.006 de 1.006 protocolos.
-  // Fechamentos anteriores a SLA_REPARO_D1_DESDE seguem nas 24h corridas,
-  // pra não mudar o resultado dos meses que já passaram.
-  const SLA_REPARO_D1_DESDE = '2026-12-01';
+  // O painel oficial (operacoes.proxxima.net) recalculou nessa régua todos os
+  // meses desde maio/2026; antes disso o site segue nas 24h corridas.
+  const SLA_REPARO_D1_DESDE = '2026-05-01';
   const TIPOS_REPARO_D1 = ['SEM ACESSO','CABO BAIXO','DIFICULDADE DE ACESSO','PROBLEMA RECORRENTE','RETENÇÃO CLIENTE CRITICO','AÇÕES PREVENTIVAS'];
   function ehReparoD1(tipo){ return TIPOS_REPARO_D1.includes(String(tipo || '').toUpperCase()); }
   // Reparo FECHADO no prazo? Datas em produtividade_registros são a hora
