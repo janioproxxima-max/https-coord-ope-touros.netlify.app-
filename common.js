@@ -1264,6 +1264,17 @@ const OPS = (() => {
     }
   }
 
+  // carimbo do registro MAIS ANTIGO do mapa: só muda quando a carga nova
+  // terminou de verdade (o envio grava tudo e apaga o que é velho no final)
+  async function versaoDadosMapa(){
+    try{
+      const res = await fetch(`${MAPA_SUPABASE_URL}/rest/v1/${MAPA_SUPABASE_TABLE}?select=atualizado_em&order=atualizado_em.asc&limit=1`, { headers: MAPA_SUPABASE_HEADERS, cache: 'no-store' });
+      if (!res.ok) return null;
+      const linhas = await res.json();
+      return linhas[0] ? linhas[0].atualizado_em : null;
+    }catch(e){ return null; }
+  }
+
   // O Apps Script (Google) que atende OPS_SYNC_BASE_URL responde com um 404
   // esporádico quando tem várias chamadas concorrentes (os scripts
   // automáticos de sincronização rodam a cada 30min o dia todo, além do uso
@@ -1671,7 +1682,7 @@ const OPS = (() => {
     isTourosUnitCity, unitForCity, isUnitCity, projectUnit, checkProjectError,
     loadMunicipioPolygons, isPointInMunicipio,
     SUPERVISOR_BY_CITY, supervisorForCity,
-    syncPull, syncPush, syncPushWithToast, showToast, importMapaServicosFile,
+    syncPull, versaoDadosMapa, syncPush, syncPushWithToast, showToast, importMapaServicosFile,
     DIAS_SEMANA, getRodizioConfig, setRodizioConfig, pullRodizioConfig, saturdayOfWeek,
     grupoFolgaNoSabado, grupoFdsNaData, isFolgaNoDia, proximoFimDeSemanaStatus, isIndisponivelNoDia,
     toDateSafe, formatDateBR, formatDateTimeBR, toDateInputValue,
@@ -1989,11 +2000,32 @@ function initShell(active, pageTitle){
     }).catch((e) => console.error('Falha ao solicitar sincronização forçada do mapa', e));
   }
 
+  // na página do Mapa, espera a carga do robô terminar (olha a cada 20s, por
+  // até 12 min) e redesenha o mapa sozinho, sem precisar clicar de novo
+  let timerAcompanhaMapa = null;
+  function acompanharMapa(versaoAntes){
+    if (typeof window.OPS_RECARREGAR_MAPA !== 'function' || !versaoAntes) return;
+    clearInterval(timerAcompanhaMapa);
+    const limite = Date.now() + 12 * 60 * 1000;
+    const timer = timerAcompanhaMapa = setInterval(async () => {
+      if (Date.now() > limite){ clearInterval(timer); return; }
+      const versao = await OPS.versaoDadosMapa();
+      if (timer !== timerAcompanhaMapa || !versao || versao === versaoAntes) return;
+      clearInterval(timer);
+      timerAcompanhaMapa = null;
+      const ok = await window.OPS_RECARREGAR_MAPA();
+      if (ok === false) return;
+      const aviso = OPS.showToast('✅ Mapa atualizado com os dados novos do Aniel.');
+      setTimeout(() => aviso.remove(), 6000);
+    }, 20000);
+  }
+
   // dispara AGORA a automação na nuvem (GitHub Actions: Mapa de Serviços e
   // Produtividade) via função da Vercel (api/sincronizar.js), que guarda o
   // token do GitHub do lado do servidor. Os dados novos chegam alguns minutos
   // depois (a automação precisa entrar no Aniel, exportar e importar).
   async function dispararSincronizacaoNuvem(){
+    const versaoAntes = await OPS.versaoDadosMapa();
     try{
       const resp = await fetch('/api/sincronizar', {
         method: 'POST',
@@ -2004,27 +2036,37 @@ function initShell(active, pageTitle){
       const r = dados.resultado || {};
       let msg;
       if (resp.ok && Object.values(r).some(v => v === 'disparado')){
-        msg = '🔄 Sincronização com o Aniel iniciada. Mapa leva ~5 min e Produtividade um pouco mais — clique em Atualizar de novo depois pra ver os dados novos.';
+        msg = '🔄 Sincronização com o Aniel iniciada. Mapa leva ~5 min e Produtividade um pouco mais.' +
+          (window.OPS_RECARREGAR_MAPA ? ' O mapa se atualiza sozinho quando os dados chegarem.' : ' Clique em Atualizar de novo depois pra ver os dados novos.');
       } else if (resp.ok){
         msg = '⏳ Já tem uma sincronização com o Aniel em andamento — os dados novos chegam em alguns minutos.';
+      } else if (Object.values(r).includes('erro_401')){
+        msg = '🔑 A atualização forçada está parada: a chave do GitHub guardada na Vercel (GITHUB_TOKEN) venceu ou foi revogada. Avise o Jânio pra renovar. A automação continua no horário normal.';
+        console.error('GITHUB_TOKEN recusado pelo GitHub', resp.status, dados);
       } else {
         msg = '⚠️ Não consegui iniciar a sincronização com o Aniel agora (a automação continua no horário normal).';
         console.error('Falha ao disparar sincronização na nuvem', resp.status, dados);
       }
       const aviso = OPS.showToast(msg);
-      setTimeout(() => aviso.remove(), 7000);
+      setTimeout(() => aviso.remove(), 9000);
+      if (r.mapa === 'disparado' || r.mapa === 'em_andamento') acompanharMapa(versaoAntes);
     }catch(e){
       console.error('Falha ao disparar sincronização na nuvem', e);
     }
   }
+
+  // usado também pelo botão 🔄 de dentro do Mapa de Serviços
+  window.OPS_FORCAR_SINCRONIZACAO = function(){
+    solicitarSincronizacaoMapaForcada();
+    dispararSincronizacaoNuvem();
+  };
 
   sidebar.querySelector('#sb-refresh').addEventListener('click', async () => {
     const btn = sidebar.querySelector('#sb-refresh');
     const textoOriginal = btn.textContent;
     btn.disabled = true;
     btn.textContent = '↻ Atualizando...';
-    solicitarSincronizacaoMapaForcada();
-    dispararSincronizacaoNuvem();
+    window.OPS_FORCAR_SINCRONIZACAO();
     let ok = true;
     if (typeof window.OPS_ON_REFRESH === 'function'){
       try{

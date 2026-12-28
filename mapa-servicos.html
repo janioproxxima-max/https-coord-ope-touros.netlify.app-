@@ -137,7 +137,7 @@
           <span title="Sem coordenada própria: exibido no ponto central da cidade">◇ Aproximado</span>
         </div>
         <div class="map-head-actions">
-          <button type="button" class="icon-btn" id="btn-map-refresh" title="Verificar se tem atualização pendente">🔄</button>
+          <button type="button" class="icon-btn" id="btn-map-refresh" title="Forçar atualização com o Aniel">🔄</button>
           <button type="button" class="icon-btn" id="btn-map-fullscreen" title="Tela cheia">⛶</button>
         </div>
       </div>
@@ -1064,6 +1064,8 @@ if (btnRefreshAgora){
   btnRefreshAgora.addEventListener('click', async () => {
     btnRefreshAgora.disabled = true;
     btnRefreshAgora.style.animation = 'spin 0.8s linear infinite';
+    // força o robô a buscar no Aniel agora (antes só relia o que já estava salvo)
+    if (typeof window.OPS_FORCAR_SINCRONIZACAO === 'function') window.OPS_FORCAR_SINCRONIZACAO();
     try{
       const teveAtualizacao = await pullAndRefresh();
       btnRefreshAgora.title = teveAtualizacao ? 'Atualizado agora' : 'Já estava atualizado';
@@ -1076,6 +1078,8 @@ if (btnRefreshAgora){
 
 // botão manual "↻ Atualizar" na barra lateral — mesma lógica, preserva a posição do mapa
 window.OPS_ON_REFRESH = pullAndRefresh;
+// chamada pelo common.js quando a carga forçada do Aniel termina
+window.OPS_RECARREGAR_MAPA = pullAndRefresh;
 
 // ---------- filtros ----------
 [els.search, els.tipo, els.prazo, els.projeto, els.sigla, els.statusAtend, els.supervisor].forEach(el => {
